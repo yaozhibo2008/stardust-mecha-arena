@@ -42,8 +42,8 @@ function buildRig(kind: RigKind, palette: MechaPalette, scale: number, shadows: 
   const armor = mat(palette.armor, 0.72, 0.32);
   const trim = mat(palette.trim, 0.55, 0.28);
   const dark = mat(palette.dark, 0.8, 0.4);
-  const glow = mat(palette.glow, 0.2, 0.25, palette.glow, 1.6);
-  const visor = mat(palette.visor, 0.15, 0.12, palette.visor, 2.2);
+  const glow = mat(palette.glow, 0.2, 0.25, palette.glow, 2.1);
+  const visor = mat(palette.visor, 0.15, 0.12, palette.visor, 2.8);
   const flashMats = [armor, trim, glow];
 
   const wide = kind === 'vulcan' || kind === 'dawn' || kind === 'shooter' || kind === 'support';
@@ -200,7 +200,7 @@ function buildCarrier(palette: MechaPalette, scale: number, shadows: boolean): M
   const group = new THREE.Group();
   group.scale.setScalar(scale);
   const armor = mat(palette.armor, 0.7, 0.35);
-  const glow = mat(palette.glow, 0.2, 0.25, palette.glow, 1.8);
+  const glow = mat(palette.glow, 0.2, 0.25, palette.glow, 2.2);
   const hull = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.7, 3.6), armor);
   hull.position.y = 1.6;
   const wingL = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.16, 1.1), mat(palette.trim, 0.5, 0.3));

@@ -99,6 +99,7 @@ export class Game {
   private readonly weather = new WeatherSystem();
   private readonly rng = createSeededRandom(20261231);
   private composer: EffectComposer | null = null;
+  private bloom: UnrealBloomPass | null = null;
   private save: SaveData;
   private mode: Mode = 'menu';
   private arena: ArenaWorld | null = null;
@@ -232,8 +233,8 @@ export class Game {
     if (this.hemi) this.scene.remove(this.hemi);
     this.sun = new THREE.DirectionalLight(0xffe2c4, 3.1);
     this.sun.position.set(16, 18, 12);
-    this.fill = new THREE.DirectionalLight(0x8fb7d8, 0.5);
-    this.fill.position.set(-12, 8, -10);
+    this.fill = new THREE.DirectionalLight(0x8fb7d8, 0.55);
+    this.fill.position.set(-12, 10, -10);
     this.hemi = new THREE.HemisphereLight(0xcfe4ff, 0x3a3228, 0.85);
     this.scene.add(this.sun, this.fill, this.hemi);
     this.sun.castShadow = q.shadows;
@@ -268,6 +269,11 @@ export class Game {
       this.hemi.groundColor.setHex(atm.hemiGround);
       this.hemi.intensity = atm.hemiIntensity;
     }
+    if (this.fill) {
+      this.fill.intensity = 0.45 + atm.night * 0.7;
+      this.fill.color.setHex(atm.night > 0.6 ? 0x9ec4ff : 0x8fb7d8);
+    }
+    if (this.bloom) this.bloom.strength = (QUALITY[this.save.settings.quality].bloomStrength || 0.18) + atm.night * 0.16;
     if (this.arena && (resolved.weather === 'rain' || resolved.weather === 'storm')) {
       this.arena.floorMat.roughness = 0.28;
       this.arena.floorMat.metalness = 0.55;
@@ -289,11 +295,13 @@ export class Game {
     this.renderer.shadowMap.enabled = q.shadows;
     this.vfx.setCap(q.particleCap);
     this.composer = null;
+    this.bloom = null;
     if (q.bloom) {
       const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: level === 'high' ? 4 : 0 });
       this.composer = new EffectComposer(this.renderer, target);
       this.composer.addPass(new RenderPass(this.scene, this.camera));
-      this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), q.bloomStrength, 0.28, 1.05));
+      this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), q.bloomStrength, 0.28, 1.05);
+      this.composer.addPass(this.bloom);
       this.composer.addPass(new OutputPass());
     }
     this.resize();
@@ -843,7 +851,7 @@ export class Game {
       const cycle: AttackKind[] = e.phase === 3 ? ['nova', 'beam', 'missiles'] : e.phase === 2 ? ['beam', 'missiles'] : ['beam', 'spread'];
       e.attack = cycle[Math.floor(this.time * 0.7) % cycle.length]!;
     }
-    const mat = new THREE.MeshBasicMaterial({ color: 0xff6a55, transparent: true, opacity: 0.28, depthWrite: false });
+    const mat = new THREE.MeshBasicMaterial({ color: 0xff7a55, transparent: true, opacity: 0.62, depthWrite: false, side: THREE.DoubleSide });
     const lane = e.attack === 'laser' || e.attack === 'shot' || e.attack === 'dash' || e.attack === 'snipe' || e.attack === 'beam' || e.attack === 'slam';
     const geo = lane
       ? new THREE.PlaneGeometry(e.attack === 'snipe' || e.attack === 'beam' ? 0.22 : 0.7, e.attack === 'snipe' ? 22 : 8)
@@ -1081,10 +1089,82 @@ export class Game {
     this.ui.showHangar(this.save, this.menuMecha);
   }
 
+  private jumpWave(n: number): void {
+    if (this.mode !== 'play' || !this.arena) return;
+    for (const e of this.enemies) {
+      this.scene.remove(e.rig.group);
+      if (e.telegraph) this.scene.remove(e.telegraph);
+    }
+    this.enemies = [];
+    this.wave = Math.max(1, Math.floor(n));
+    this.spawnWave();
+  }
+
+  private hurtBoss(amount: number): void {
+    const boss = this.enemies.find((e) => e.alive && (e.kind === 'dawn' || e.kind === 'carrier'));
+    if (boss) this.hurtEnemy(boss, amount, true);
+  }
+
+  private probe(): Record<string, number | string | boolean | null> {
+    const st = this.stats();
+    const boss = this.enemies.find((e) => e.alive && (e.kind === 'dawn' || e.kind === 'carrier'));
+    return {
+      wave: this.wave,
+      enemies: this.enemies.filter((e) => e.alive).length,
+      shots: this.shots.filter((s) => s.active).length,
+      mecha: st.def.id,
+      weapon: st.def.weapon.kind,
+      fireRate: st.fireRate,
+      pierce: st.pierce,
+      crit: st.crit,
+      dashCd: st.dashCd,
+      comboWindow: st.comboWindow,
+      scoreMul: st.scoreMul,
+      ultRate: st.ultRate,
+      bossMul: st.bossMul,
+      shieldRegen: st.shieldRegen,
+      hp: this.player?.hp ?? 0,
+      ultCharge: this.ultCharge,
+      funnels: this.funnels.length,
+      hazards: this.hazards.length,
+      boss: boss?.kind ?? null,
+      bossPhase: boss?.phase ?? 0,
+      telegraph: Boolean(boss?.telegraph),
+    };
+  }
+
+  private fillUlt(): void {
+    this.ultCharge = 100;
+  }
+
+  private wound(amount: number): void {
+    if (this.player) this.hurtPlayer(amount);
+  }
+
   private exposeDebug(): void {
-    const w = window as unknown as { __app: { renderer: THREE.WebGLRenderer }; __ready: boolean; __stardust: { finish: (v: boolean) => void; wave: () => number } };
+    const w = window as unknown as {
+      __app: { renderer: THREE.WebGLRenderer };
+      __ready: boolean;
+      __stardust: {
+        finish: (v: boolean) => void;
+        wave: () => number;
+        jumpWave: (n: number) => void;
+        hurtBoss: (amount: number) => void;
+        fillUlt: () => void;
+        wound: (amount: number) => void;
+        probe: () => Record<string, number | string | boolean | null>;
+      };
+    };
     w.__app = { renderer: this.renderer };
     w.__ready = false;
-    w.__stardust = { finish: (v: boolean) => this.finish(v), wave: () => this.wave };
+    w.__stardust = {
+      finish: (v: boolean) => this.finish(v),
+      wave: () => this.wave,
+      jumpWave: (n: number) => this.jumpWave(n),
+      hurtBoss: (amount: number) => this.hurtBoss(amount),
+      fillUlt: () => this.fillUlt(),
+      wound: (amount: number) => this.wound(amount),
+      probe: () => this.probe(),
+    };
   }
 }

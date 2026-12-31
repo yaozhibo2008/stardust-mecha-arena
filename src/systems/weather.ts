@@ -19,16 +19,16 @@ export interface Atmosphere {
 
 const TIME: Record<Exclude<TimeMode, 'cycle'>, Atmosphere> = {
   day: {
-    sky: 0x9bb8d0, fog: 0x9bb8d0, fogDensity: 0.0055, sunColor: 0xfff1d6, sunIntensity: 3.1,
-    sunPos: new THREE.Vector3(14, 22, 8), hemiSky: 0xd5e8ff, hemiGround: 0x4a4034, hemiIntensity: 0.85, exposure: 1.05, night: 0,
+    sky: 0x9bb8d0, fog: 0x9bb8d0, fogDensity: 0.0052, sunColor: 0xfff1d6, sunIntensity: 3.15,
+    sunPos: new THREE.Vector3(14, 22, 8), hemiSky: 0xd5e8ff, hemiGround: 0x5a5044, hemiIntensity: 0.92, exposure: 1.06, night: 0,
   },
   dusk: {
-    sky: 0xc48a68, fog: 0xc48a68, fogDensity: 0.007, sunColor: 0xffb070, sunIntensity: 2.4,
-    sunPos: new THREE.Vector3(18, 8, 10), hemiSky: 0xffc8a0, hemiGround: 0x3a281c, hemiIntensity: 0.7, exposure: 1.0, night: 0.25,
+    sky: 0xd4a07c, fog: 0xd4a07c, fogDensity: 0.0054, sunColor: 0xffc090, sunIntensity: 2.85,
+    sunPos: new THREE.Vector3(16, 12, 10), hemiSky: 0xffd2b0, hemiGround: 0x4a3428, hemiIntensity: 0.98, exposure: 1.14, night: 0.25,
   },
   night: {
-    sky: 0x0c1424, fog: 0x101828, fogDensity: 0.01, sunColor: 0xa8c4ff, sunIntensity: 0.55,
-    sunPos: new THREE.Vector3(-10, 16, -8), hemiSky: 0x243656, hemiGround: 0x0a0c12, hemiIntensity: 0.38, exposure: 1.15, night: 1,
+    sky: 0x1a2c48, fog: 0x1c304c, fogDensity: 0.0064, sunColor: 0xc5d8ff, sunIntensity: 1.42,
+    sunPos: new THREE.Vector3(-8, 18, -6), hemiSky: 0x5a7aaa, hemiGround: 0x243044, hemiIntensity: 1.05, exposure: 1.42, night: 1,
   },
 };
 
@@ -87,8 +87,13 @@ export class WeatherSystem {
       base.fogDensity *= 1.6;
     }
     if (weather === 'snow') {
-      base.fog = time === 'night' ? 0x1a2838 : 0xd5e6f0;
+      base.fog = time === 'night' ? 0x243850 : 0xd5e6f0;
       base.sky = base.fog;
+      if (time === 'night') {
+        base.sunIntensity = Math.max(base.sunIntensity, 1.5);
+        base.hemiIntensity = Math.max(base.hemiIntensity, 1.1);
+        base.exposure = Math.max(base.exposure, 1.45);
+      }
     }
     return base;
   }

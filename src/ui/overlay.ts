@@ -66,7 +66,9 @@ export class OverlayUI {
   setMode(mode: 'menu' | 'play' | 'pause' | 'results'): void {
     this.root.dataset.mode = mode;
     this.qs('#hud').hidden = mode !== 'play' && mode !== 'pause';
-    this.qs('#touch').hidden = mode !== 'play' || !this.isTouch();
+    const touch = mode === 'play' && this.isTouch();
+    this.qs('#touch').hidden = !touch;
+    this.root.dataset.touch = this.isTouch() ? '1' : '0';
     const pause = this.qs('#pause');
     pause.hidden = mode !== 'pause';
     pause.style.display = mode === 'pause' ? 'flex' : 'none';

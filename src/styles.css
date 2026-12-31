@@ -34,7 +34,7 @@ button:hover, button:focus-visible { border-color: var(--accent); outline: none;
   width: min(420px, calc(100vw - 32px)); background: var(--panel); border: 1px solid var(--line);
   padding: 18px; display: flex; flex-direction: column; gap: 10px;
 }
-.panel.wide { width: min(520px, calc(100vw - 32px)); max-height: 78vh; }
+.panel.wide { width: min(520px, calc(100vw - 32px)); max-height: 78vh; overflow: hidden; }
 .panel.wide .hangar-list { flex: 1; min-height: 0; }
 .map-picks { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; pointer-events: auto; }
 .map-picks button { min-height: 40px; }
@@ -43,7 +43,7 @@ button:hover, button:focus-visible { border-color: var(--accent); outline: none;
 .panel.static { position: relative; right: auto; top: auto; transform: none; margin: auto; }
 .panel[hidden], .hud[hidden], .touch[hidden], .screen[hidden], .boss-bar[hidden] { display: none !important; }
 .hangar-list { display: flex; flex-direction: column; gap: 8px; max-height: 58vh; overflow: auto; }
-.hangar-card { text-align: left; display: flex; flex-direction: column; gap: 3px; min-height: 86px; height: auto; overflow: visible; white-space: normal; }
+.hangar-card { text-align: left; display: flex; flex-direction: column; gap: 3px; flex: 0 0 auto; min-height: 0; height: auto; overflow: visible; white-space: normal; }
 .hangar-card.active { border-color: var(--accent); }
 .hangar-card strong, .hangar-card span, .hangar-card em, .hangar-card small { display: block; color: var(--muted); font-style: normal; font-size: 13px; line-height: 1.4; }
 .hangar-card strong { color: var(--ink); font-size: 15px; }
@@ -97,8 +97,9 @@ label { display: flex; justify-content: space-between; gap: 12px; align-items: c
 .hit-flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
 
 @media (max-width: 900px), (max-height: 520px) {
-  .hud-tr { top: calc(68px + var(--safe-t)); max-width: 42vw; }
+  .hud-tr { top: calc(64px + var(--safe-t)); max-width: 34vw; }
   #btn-pause { right: 12px; top: calc(12px + var(--safe-t)); }
+  #ui[data-touch="1"] .hud-tr .tiny { display: none; }
 }
 
 @media (max-width: 720px) {
@@ -108,7 +109,35 @@ label { display: flex; justify-content: space-between; gap: 12px; align-items: c
   .menu-actions button { min-height: 42px; background: rgba(8, 14, 22, 0.92); }
   .panel, .panel.wide { right: 16px; left: 16px; width: auto; top: auto; bottom: calc(16px + var(--safe-b)); transform: none; max-height: 62vh; overflow: auto; }
   h1 { font-size: 30px; }
-  .hud-bc { bottom: calc(150px + var(--safe-b)); }
-  .hud-tr { top: calc(70px + var(--safe-t)); max-width: 42vw; }
+  .hud-tl { width: min(196px, 52vw); }
+  .hud-tl #arena-text { white-space: nowrap; font-size: 12px; }
+  .hud-tr { top: calc(64px + var(--safe-t)); max-width: 32vw; }
   .hud-tr #weapon-text, .hud-tr #combo-text { font-size: 12px; }
+  .hud-bc {
+    left: 16px; right: auto; transform: none; width: min(196px, 52vw);
+    top: calc(176px + var(--safe-t)); bottom: auto;
+  }
+  .stick { width: 100px; height: 100px; }
+  .knob { width: 46px; height: 46px; margin: 27px; }
+  #stick-left { left: 12px; bottom: calc(14px + var(--safe-b)); }
+  #stick-right { right: 12px; bottom: calc(14px + var(--safe-b)); }
+  #btn-dash { right: 124px; bottom: calc(28px + var(--safe-b)); width: 56px; height: 56px; }
+  #btn-skill { right: 124px; bottom: calc(92px + var(--safe-b)); width: 56px; height: 56px; }
+  #btn-ult { right: 124px; bottom: calc(156px + var(--safe-b)); width: 56px; height: 56px; }
+}
+
+@media (max-height: 520px) {
+  .hud-tl { width: min(180px, 28vw); }
+  .hud-bc { bottom: calc(10px + var(--safe-b)); width: min(180px, 28vw); }
+  .stick { width: 92px; height: 92px; }
+  .knob { width: 42px; height: 42px; margin: 25px; }
+  #stick-left { left: 12px; bottom: calc(10px + var(--safe-b)); }
+  #stick-right { right: 12px; bottom: calc(10px + var(--safe-b)); }
+  #btn-dash { right: 112px; bottom: calc(16px + var(--safe-b)); width: 54px; height: 54px; }
+  #btn-skill { right: 112px; bottom: calc(78px + var(--safe-b)); width: 54px; height: 54px; }
+  #btn-ult { right: 52px; bottom: calc(112px + var(--safe-b)); width: 54px; height: 54px; }
+  .menu { padding: calc(12px + var(--safe-t)) 16px calc(12px + var(--safe-b)); }
+  .menu-actions { width: min(220px, 34vw); gap: 6px; }
+  .menu-actions button { min-height: 36px; padding: 6px 10px; }
+  h1 { font-size: 28px; }
 }

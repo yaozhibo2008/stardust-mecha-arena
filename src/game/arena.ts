@@ -57,7 +57,7 @@ function baseArena(
   grid: string,
   accent: number,
   radius: number,
-  floorPaint = '#3a4650',
+  floorPaint = '#6d8290',
 ): { group: THREE.Group; covers: CoverBox[]; floorMat: THREE.MeshStandardMaterial } {
   const group = new THREE.Group();
   const covers: CoverBox[] = [];
@@ -130,7 +130,7 @@ export function buildMap(id: MapId, shadows: boolean, extraLights: boolean): Are
 
 function buildFoundry(shadows: boolean, extraLights: boolean): ArenaWorld {
   const radius = 26;
-  const { group, covers, floorMat } = baseArena(shadows, extraLights, 0xd5dee6, 'rgba(140, 210, 230, 0.38)', 0x4de2ff, radius);
+  const { group, covers, floorMat } = baseArena(shadows, extraLights, 0xe4eef4, 'rgba(170, 230, 245, 0.55)', 0x4de2ff, radius, '#7f97a6');
   const pillar = new THREE.MeshStandardMaterial({ color: 0x4a5560, metalness: 0.55, roughness: 0.4 });
   const crate = new THREE.MeshStandardMaterial({ color: 0x6a5340, metalness: 0.25, roughness: 0.7 });
   const core = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 3.8, 0.7, 24), pillar);
@@ -180,7 +180,7 @@ function buildCanyon(shadows: boolean, extraLights: boolean): ArenaWorld {
 
 function buildIce(shadows: boolean, extraLights: boolean): ArenaWorld {
   const radius = 26;
-  const { group, covers, floorMat } = baseArena(shadows, extraLights, 0xd7eef8, 'rgba(180, 230, 255, 0.4)', 0x8ad8ff, radius);
+  const { group, covers, floorMat } = baseArena(shadows, extraLights, 0xe8f6fc, 'rgba(210, 240, 255, 0.62)', 0x8ad8ff, radius, '#8eb4c6');
   floorMat.metalness = 0.62;
   floorMat.roughness = 0.22;
   const ice = new THREE.MeshStandardMaterial({ color: 0xb9e4f5, metalness: 0.35, roughness: 0.18, transparent: true, opacity: 0.88 });
