@@ -1,11 +1,15 @@
 import type { InputController } from '../core/input';
 import type { QualityLevel } from '../core/quality';
+import { ATTACHMENTS, SLOT_NAMES, UPGRADES, upgradeCost, type AttachId, type UpgradeId } from '../game/loadout';
+import { MAPS, type MapId } from '../game/maps';
 import { MECHAS, type MechaId } from '../game/mechas';
-import type { SaveData } from '../game/save';
+import type { SaveData, TimeMode, WeatherMode } from '../game/save';
 
 export interface HudModel {
   hp: number;
   maxHp: number;
+  shield: number;
+  maxShield: number;
   energy: number;
   skillCd: number;
   skillMax: number;
@@ -39,6 +43,11 @@ export interface OverlayHandlers {
   onShake: (on: boolean) => void;
   onSelectMecha: (id: MechaId) => void;
   onUnlock: (id: MechaId) => void;
+  onSelectMap: (id: MapId) => void;
+  onTime: (mode: TimeMode) => void;
+  onWeather: (mode: WeatherMode) => void;
+  onUpgrade: (id: UpgradeId) => void;
+  onAttach: (id: AttachId) => void;
   onUi: () => void;
   input: InputController;
 }
@@ -68,6 +77,7 @@ export class OverlayUI {
   showMenu(save: SaveData): void {
     this.setMode('menu');
     this.qs('#menu-credits').textContent = String(save.credits);
+    this.qs('#map-picks').innerHTML = MAPS.map((m) => `<button data-map="${m.id}" class="${save.selectedMap === m.id ? 'active' : ''}">${m.name}</button>`).join('');
     this.hidePanels();
   }
 
@@ -75,7 +85,7 @@ export class OverlayUI {
     this.hidePanels();
     const panel = this.qs('#panel-hangar');
     panel.hidden = false;
-    panel.querySelector('.hangar-list')!.innerHTML = MECHAS.map((m) => {
+    const mechas = MECHAS.map((m) => {
       const unlocked = save.unlockedMechas.includes(m.id);
       const active = m.id === selected;
       return `<button class="hangar-card ${active ? 'active' : ''}" data-id="${m.id}" data-unlocked="${unlocked}">
@@ -85,12 +95,35 @@ export class OverlayUI {
         <small>${unlocked ? (active ? '当前出击' : '选择出击') : `解锁 ${m.unlockCost} 星尘币`}</small>
       </button>`;
     }).join('');
-    panel.querySelectorAll<HTMLButtonElement>('.hangar-card').forEach((btn) => {
+    const upgrades = UPGRADES.map((u) => {
+      const lv = save.upgrades[u.id];
+      const cost = lv >= 5 ? '满级' : `${upgradeCost(lv)} 星尘币`;
+      return `<button class="hangar-card" data-up="${u.id}"><strong>${u.name} Lv${lv}</strong><span>${u.blurb}</span><small>${cost}</small></button>`;
+    }).join('');
+    const attaches = ATTACHMENTS.map((a) => {
+      const owned = save.ownedAttachments.includes(a.id);
+      const equipped = save.equipped[a.slot] === a.id;
+      return `<button class="hangar-card ${equipped ? 'active' : ''}" data-at="${a.id}"><strong>${SLOT_NAMES[a.slot]} · ${a.name}</strong><span>${a.blurb}</span><small>${owned ? (equipped ? '已装备' : '装备') : `购买 ${a.cost}`}</small></button>`;
+    }).join('');
+    panel.querySelector('.hangar-list')!.innerHTML = `<h3>机甲</h3>${mechas}<h3>升级</h3>${upgrades}<h3>配件</h3>${attaches}`;
+    panel.querySelectorAll<HTMLButtonElement>('[data-id]').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.h.onUi();
         const id = btn.dataset.id as MechaId;
         if (btn.dataset.unlocked === 'true') this.h.onSelectMecha(id);
         else this.h.onUnlock(id);
+      });
+    });
+    panel.querySelectorAll<HTMLButtonElement>('[data-up]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.h.onUi();
+        this.h.onUpgrade(btn.dataset.up as UpgradeId);
+      });
+    });
+    panel.querySelectorAll<HTMLButtonElement>('[data-at]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.h.onUi();
+        this.h.onAttach(btn.dataset.at as AttachId);
       });
     });
   }
@@ -103,16 +136,17 @@ export class OverlayUI {
     (this.qs('#set-bgm') as HTMLInputElement).value = String(save.settings.bgm);
     (this.qs('#set-sfx') as HTMLInputElement).value = String(save.settings.sfx);
     (this.qs('#set-shake') as HTMLInputElement).checked = save.settings.shake;
+    (this.qs('#set-time') as HTMLSelectElement).value = save.settings.timeMode;
+    (this.qs('#set-weather') as HTMLSelectElement).value = save.settings.weather;
   }
 
   showBoard(save: SaveData): void {
     this.hidePanels();
     const panel = this.qs('#panel-board');
     panel.hidden = false;
-    const rows = save.leaderboard.length
+    panel.querySelector('ol')!.innerHTML = save.leaderboard.length
       ? save.leaderboard.map((r, i) => `<li><b>${i + 1}</b> ${r.score} 分 · 第${r.wave}波 · 连击${r.maxCombo} · ${r.mechaName} · ${r.date}</li>`).join('')
       : '<li>尚无纪录，出击后将写入本地排行榜。</li>';
-    panel.querySelector('ol')!.innerHTML = rows;
   }
 
   showHelp(): void {
@@ -134,9 +168,10 @@ export class OverlayUI {
 
   updateHud(m: HudModel): void {
     this.qs('#hp-fill').style.width = `${(m.hp / m.maxHp) * 100}%`;
-    this.qs('#hp-text').textContent = `${Math.ceil(m.hp)} / ${m.maxHp}`;
+    this.qs('#hp-text').textContent = `${Math.ceil(m.hp)} / ${Math.round(m.maxHp)}`;
+    this.qs('#sh-fill').style.width = `${m.maxShield ? (m.shield / m.maxShield) * 100 : 0}%`;
     this.qs('#en-fill').style.width = `${m.energy}%`;
-    this.qs('#skill-fill').style.width = `${(1 - m.skillCd / m.skillMax) * 100}%`;
+    this.qs('#skill-fill').style.width = `${(1 - m.skillCd / Math.max(0.01, m.skillMax)) * 100}%`;
     this.qs('#ult-fill').style.width = `${m.ult}%`;
     this.qs('#wave-text').textContent = `第 ${m.wave} 波`;
     this.qs('#score-text').textContent = String(m.score);
@@ -187,6 +222,12 @@ export class OverlayUI {
 
   private bind(): void {
     this.root.addEventListener('click', (e) => {
+      const mapBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-map]');
+      if (mapBtn?.dataset.map) {
+        this.h.onUi();
+        this.h.onSelectMap(mapBtn.dataset.map as MapId);
+        return;
+      }
       const btn = (e.target as HTMLElement).closest('button');
       if (!btn) return;
       this.h.onUi();
@@ -201,39 +242,23 @@ export class OverlayUI {
       if (act === 'retry') this.h.onRetry();
       if (act === 'close') this.hidePanels();
     });
-    this.qs('#set-quality').addEventListener('change', (e) => {
-      this.h.onQuality((e.target as HTMLSelectElement).value as QualityLevel);
-    });
-    const syncVol = () => {
-      this.h.onVolumes(
-        Number((this.qs('#set-bgm') as HTMLInputElement).value),
-        Number((this.qs('#set-sfx') as HTMLInputElement).value),
-      );
-    };
+    this.qs('#set-quality').addEventListener('change', (e) => this.h.onQuality((e.target as HTMLSelectElement).value as QualityLevel));
+    this.qs('#set-time').addEventListener('change', (e) => this.h.onTime((e.target as HTMLSelectElement).value as TimeMode));
+    this.qs('#set-weather').addEventListener('change', (e) => this.h.onWeather((e.target as HTMLSelectElement).value as WeatherMode));
+    const syncVol = () => this.h.onVolumes(Number((this.qs('#set-bgm') as HTMLInputElement).value), Number((this.qs('#set-sfx') as HTMLInputElement).value));
     this.qs('#set-bgm').addEventListener('input', syncVol);
     this.qs('#set-sfx').addEventListener('input', syncVol);
-    this.qs('#set-shake').addEventListener('change', (e) => {
-      this.h.onShake((e.target as HTMLInputElement).checked);
-    });
+    this.qs('#set-shake').addEventListener('change', (e) => this.h.onShake((e.target as HTMLInputElement).checked));
     this.bindStick('#stick-left', 'left');
     this.bindStick('#stick-right', 'right');
-    this.bindHold('#btn-dash', () => {
-      this.h.input.touchDash = true;
-    });
-    this.bindHold('#btn-skill', () => {
-      this.h.input.touchSkill = true;
-    });
-    this.bindHold('#btn-ult', () => {
-      this.h.input.touchUlt = true;
-    });
-    this.bindHold('#btn-pause', () => {
-      this.h.input.touchPause = true;
-    });
+    this.bindHold('#btn-dash', () => { this.h.input.touchDash = true; });
+    this.bindHold('#btn-skill', () => { this.h.input.touchSkill = true; });
+    this.bindHold('#btn-ult', () => { this.h.input.touchUlt = true; });
+    this.bindHold('#btn-pause', () => { this.h.input.touchPause = true; });
   }
 
   private bindHold(sel: string, fn: () => void): void {
-    const el = this.qs(sel);
-    el.addEventListener('pointerdown', (e) => {
+    this.qs(sel).addEventListener('pointerdown', (e) => {
       e.preventDefault();
       fn();
     });
@@ -254,10 +279,7 @@ export class OverlayUI {
       let x = (e.clientX - (r.left + r.width / 2)) / (r.width / 2);
       let y = -((e.clientY - (r.top + r.height / 2)) / (r.height / 2));
       const m = Math.hypot(x, y);
-      if (m > 1) {
-        x /= m;
-        y /= m;
-      }
+      if (m > 1) { x /= m; y /= m; }
       set(x, y, true);
     };
     base.addEventListener('pointerdown', (e) => {
@@ -284,31 +306,34 @@ export class OverlayUI {
 const TEMPLATE = `
 <div id="menu" class="screen menu">
   <div class="brand">
-    <p class="eyebrow">ORBITAL FOUNDRY</p>
+    <p class="eyebrow">STARDUST ARENA</p>
     <h1>星尘机甲竞技场</h1>
-    <p class="sub">原创程序化机甲 · 星环工业港 · 本地作战纪录</p>
+    <p class="sub">三座竞技场 · 五台机甲 · 昼夜与天气</p>
     <p class="credits">星尘币 <b id="menu-credits">0</b></p>
+    <div id="map-picks" class="map-picks"></div>
   </div>
   <div class="menu-actions">
     <button data-act="start">开始出击</button>
-    <button data-act="hangar">机库 / 升级</button>
-    <button data-act="settings">画质与音量</button>
+    <button data-act="hangar">机库改装</button>
+    <button data-act="settings">画质与环境</button>
     <button data-act="board">本地排行榜</button>
     <button data-act="help">操作说明</button>
   </div>
-  <div id="panel-hangar" class="panel" hidden>
-    <h2>机库</h2>
+  <div id="panel-hangar" class="panel wide" hidden>
+    <h2>机库改装</h2>
     <div class="hangar-list"></div>
     <button data-act="close">关闭</button>
   </div>
   <div id="panel-settings" class="panel" hidden>
     <h2>设置</h2>
     <label>画质
-      <select id="set-quality">
-        <option value="high">高</option>
-        <option value="medium">中</option>
-        <option value="low">低</option>
-      </select>
+      <select id="set-quality"><option value="high">高</option><option value="medium">中</option><option value="low">低</option></select>
+    </label>
+    <label>昼夜
+      <select id="set-time"><option value="day">白昼</option><option value="dusk">黄昏</option><option value="night">星夜</option><option value="cycle">动态循环</option></select>
+    </label>
+    <label>天气
+      <select id="set-weather"><option value="clear">晴朗</option><option value="rain">星尘雨</option><option value="storm">雷暴</option><option value="local">区域天气</option></select>
     </label>
     <label>背景音乐 <input id="set-bgm" type="range" min="0" max="1" step="0.01" /></label>
     <label>音效 <input id="set-sfx" type="range" min="0" max="1" step="0.01" /></label>
@@ -323,7 +348,7 @@ const TEMPLATE = `
   <div id="panel-help" class="panel" hidden>
     <h2>操作说明</h2>
     <p>电脑：WASD 移动，鼠标瞄准，左键射击，右键或 Q 战术技能，R 终极技能，空格冲刺，Esc 暂停。</p>
-    <p>手机：左摇杆移动，右摇杆瞄准并在推出死区后自动射击，右侧按钮为冲刺 / 技能 / 终极 / 暂停。</p>
+    <p>手机：左摇杆移动，右摇杆瞄准并自动射击，右侧为冲刺 / 技能 / 终极 / 暂停。</p>
     <button data-act="close">关闭</button>
   </div>
 </div>
@@ -333,6 +358,7 @@ const TEMPLATE = `
     <div id="wave-text">第 1 波</div>
     <div class="meter"><i id="hp-fill"></i></div>
     <div id="hp-text">120 / 120</div>
+    <div class="meter shield"><i id="sh-fill"></i></div>
     <div class="meter energy"><i id="en-fill"></i></div>
   </div>
   <div class="hud-tr">

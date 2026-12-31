@@ -88,6 +88,24 @@ export class AudioSystem {
       case 'hurt':
         this.blip(now, 110, 0.12, 'sawtooth', 0.2);
         break;
+      case 'thunder':
+        this.noise(now, 0.55, 0.32);
+        this.sweep(now, 90, 40, 0.5, 0.18);
+        break;
+      case 'rail':
+        this.sweep(now, 1400, 220, 0.18, 0.16);
+        break;
+      case 'scatter':
+        this.noise(now, 0.1, 0.16);
+        this.blip(now, 180, 0.08, 'square', 0.12);
+        break;
+      case 'chain':
+        this.blip(now, 720, 0.06, 'sawtooth', 0.12);
+        this.blip(now + 0.04, 1080, 0.05, 'square', 0.08);
+        break;
+      case 'missile':
+        this.sweep(now, 300, 640, 0.14, 0.12);
+        break;
     }
   }
 
@@ -155,4 +173,4 @@ export class AudioSystem {
   }
 }
 
-export type SfxKind = 'shot' | 'hit' | 'break' | 'explode' | 'dash' | 'skill' | 'ult' | 'combo' | 'siren' | 'ui' | 'hurt';
+export type SfxKind = 'shot' | 'hit' | 'break' | 'explode' | 'dash' | 'skill' | 'ult' | 'combo' | 'siren' | 'ui' | 'hurt' | 'thunder' | 'rail' | 'scatter' | 'chain' | 'missile';

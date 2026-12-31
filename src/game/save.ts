@@ -1,8 +1,13 @@
 import { detectDefaultQuality, type QualityLevel } from '../core/quality';
+import type { AttachId, SlotId, UpgradeId } from './loadout';
+import type { MapId } from './maps';
 import type { MechaId } from './mechas';
 
 export const SAVE_KEY = 'stardust-mecha-arena-save';
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
+
+export type TimeMode = 'day' | 'dusk' | 'night' | 'cycle';
+export type WeatherMode = 'clear' | 'rain' | 'storm' | 'local';
 
 export interface LeaderboardEntry {
   score: number;
@@ -18,6 +23,8 @@ export interface GameSettings {
   bgm: number;
   sfx: number;
   shake: boolean;
+  timeMode: TimeMode;
+  weather: WeatherMode;
 }
 
 export interface SaveData {
@@ -26,9 +33,14 @@ export interface SaveData {
   settings: GameSettings;
   unlockedMechas: MechaId[];
   selectedMecha: MechaId;
-  upgrades: Record<string, number>;
+  selectedMap: MapId;
+  upgrades: Record<UpgradeId, number>;
+  ownedAttachments: AttachId[];
+  equipped: Record<SlotId, AttachId | null>;
   leaderboard: LeaderboardEntry[];
 }
+
+const UPGRADE_IDS: UpgradeId[] = ['damage', 'firerate', 'armor', 'mobility'];
 
 export function defaultSave(): SaveData {
   return {
@@ -39,10 +51,15 @@ export function defaultSave(): SaveData {
       bgm: 0.55,
       sfx: 0.8,
       shake: true,
+      timeMode: 'dusk',
+      weather: 'clear',
     },
     unlockedMechas: ['vanguard-01'],
     selectedMecha: 'vanguard-01',
-    upgrades: {},
+    selectedMap: 'foundry',
+    upgrades: { damage: 1, firerate: 1, armor: 1, mobility: 1 },
+    ownedAttachments: [],
+    equipped: { muzzle: null, core: null, aux: null },
     leaderboard: [],
   };
 }
@@ -50,7 +67,14 @@ export function defaultSave(): SaveData {
 function migrate(raw: unknown): SaveData {
   const base = defaultSave();
   if (!raw || typeof raw !== 'object') return base;
-  const data = raw as Partial<SaveData>;
+  const data = raw as Partial<SaveData> & { upgrades?: Record<string, number> };
+  const upgrades = { ...base.upgrades };
+  for (const id of UPGRADE_IDS) {
+    const lv = data.upgrades?.[id];
+    if (typeof lv === 'number') upgrades[id] = Math.min(5, Math.max(1, Math.round(lv)));
+  }
+  const timeMode = data.settings?.timeMode;
+  const weather = data.settings?.weather;
   return {
     version: SAVE_VERSION,
     credits: typeof data.credits === 'number' ? Math.max(0, data.credits) : 0,
@@ -61,12 +85,19 @@ function migrate(raw: unknown): SaveData {
       bgm: clamp01(data.settings?.bgm ?? base.settings.bgm),
       sfx: clamp01(data.settings?.sfx ?? base.settings.sfx),
       shake: data.settings?.shake !== false,
+      timeMode: timeMode === 'day' || timeMode === 'dusk' || timeMode === 'night' || timeMode === 'cycle' ? timeMode : 'dusk',
+      weather: weather === 'clear' || weather === 'rain' || weather === 'storm' || weather === 'local' ? weather : 'clear',
     },
-    unlockedMechas: Array.isArray(data.unlockedMechas) && data.unlockedMechas.length
-      ? data.unlockedMechas
-      : base.unlockedMechas,
+    unlockedMechas: Array.isArray(data.unlockedMechas) && data.unlockedMechas.length ? data.unlockedMechas : base.unlockedMechas,
     selectedMecha: data.selectedMecha ?? 'vanguard-01',
-    upgrades: data.upgrades && typeof data.upgrades === 'object' ? data.upgrades : {},
+    selectedMap: data.selectedMap === 'canyon' || data.selectedMap === 'ice' || data.selectedMap === 'foundry' ? data.selectedMap : 'foundry',
+    upgrades,
+    ownedAttachments: Array.isArray(data.ownedAttachments) ? data.ownedAttachments : [],
+    equipped: {
+      muzzle: data.equipped?.muzzle ?? null,
+      core: data.equipped?.core ?? null,
+      aux: data.equipped?.aux ?? null,
+    },
     leaderboard: Array.isArray(data.leaderboard) ? data.leaderboard.slice(0, 10) : [],
   };
 }
@@ -91,9 +122,6 @@ export function writeSave(data: SaveData): void {
 
 export function pushLeaderboard(data: SaveData, entry: LeaderboardEntry): { data: SaveData; rank: number | null } {
   const next = [...data.leaderboard, entry].sort((a, b) => b.score - a.score).slice(0, 10);
-  const rankIndex = next.findIndex((row) => row === entry || (row.date === entry.date && row.score === entry.score));
-  return {
-    data: { ...data, leaderboard: next },
-    rank: rankIndex >= 0 ? rankIndex + 1 : null,
-  };
+  const rankIndex = next.findIndex((row) => row.date === entry.date && row.score === entry.score && row.wave === entry.wave);
+  return { data: { ...data, leaderboard: next }, rank: rankIndex >= 0 ? rankIndex + 1 : null };
 }

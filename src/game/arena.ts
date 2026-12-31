@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { MapId } from './maps';
 
 export interface CoverBox {
   x: number;
@@ -13,15 +14,15 @@ export interface ArenaWorld {
   covers: CoverBox[];
   radius: number;
   spawnPoints: THREE.Vector3[];
-  lights: THREE.Light[];
+  floorMat: THREE.MeshStandardMaterial;
+  accent: number;
 }
 
 function canvasTex(draw: (g: CanvasRenderingContext2D, s: number) => void, size = 512): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = size;
   c.height = size;
-  const g = c.getContext('2d')!;
-  draw(g, size);
+  draw(c.getContext('2d')!, size);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
@@ -29,43 +30,57 @@ function canvasTex(draw: (g: CanvasRenderingContext2D, s: number) => void, size 
   return tex;
 }
 
-export function buildOrbitalFoundry(shadows: boolean, extraLights: boolean): ArenaWorld {
+function addCover(
+  group: THREE.Group,
+  covers: CoverBox[],
+  mat: THREE.Material,
+  x: number,
+  z: number,
+  hw: number,
+  hd: number,
+  height: number,
+  shadows: boolean,
+  geo?: THREE.BufferGeometry,
+): void {
+  const mesh = new THREE.Mesh(geo ?? new THREE.BoxGeometry(hw * 2, height, hd * 2), mat);
+  mesh.position.set(x, height / 2, z);
+  mesh.castShadow = shadows;
+  mesh.receiveShadow = shadows;
+  group.add(mesh);
+  covers.push({ x, z, hw, hd, height });
+}
+
+function baseArena(
+  shadows: boolean,
+  extraLights: boolean,
+  floorColor: number,
+  grid: string,
+  accent: number,
+  radius: number,
+  floorPaint = '#3a4650',
+): { group: THREE.Group; covers: CoverBox[]; floorMat: THREE.MeshStandardMaterial } {
   const group = new THREE.Group();
   const covers: CoverBox[] = [];
-  const lights: THREE.Light[] = [];
-  const radius = 26;
-
   const floorMap = canvasTex((g, s) => {
-    g.fillStyle = '#4a5864';
+    g.fillStyle = floorPaint;
     g.fillRect(0, 0, s, s);
-    g.strokeStyle = 'rgba(140, 210, 230, 0.38)';
+    g.strokeStyle = grid;
     g.lineWidth = 2;
     for (let i = 0; i <= s; i += 32) {
-      g.beginPath();
-      g.moveTo(i, 0);
-      g.lineTo(i, s);
-      g.stroke();
-      g.beginPath();
-      g.moveTo(0, i);
-      g.lineTo(s, i);
-      g.stroke();
+      g.beginPath(); g.moveTo(i, 0); g.lineTo(i, s); g.stroke();
+      g.beginPath(); g.moveTo(0, i); g.lineTo(s, i); g.stroke();
     }
-    g.fillStyle = 'rgba(255, 170, 70, 0.18)';
-    for (let i = 0; i < 18; i += 1) g.fillRect((i * 97) % s, (i * 53) % s, 18, 4);
   });
   floorMap.repeat.set(10, 10);
-
-  const floor = new THREE.Mesh(
-    new THREE.CylinderGeometry(radius, radius + 0.4, 0.5, 48),
-    new THREE.MeshStandardMaterial({ map: floorMap, color: 0xd5dee6, metalness: 0.38, roughness: 0.52 }),
-  );
+  const floorMat = new THREE.MeshStandardMaterial({ map: floorMap, color: floorColor, metalness: 0.38, roughness: 0.52 });
+  const floor = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius + 0.4, 0.5, 48), floorMat);
   floor.position.y = -0.25;
   floor.receiveShadow = shadows;
   group.add(floor);
 
   const ring = new THREE.Mesh(
     new THREE.TorusGeometry(radius - 0.3, 0.18, 8, 64),
-    new THREE.MeshStandardMaterial({ color: 0x4de2ff, emissive: 0x1aa0c8, emissiveIntensity: 1.4, metalness: 0.3, roughness: 0.25 }),
+    new THREE.MeshStandardMaterial({ color: accent, emissive: accent, emissiveIntensity: 1.2, metalness: 0.3, roughness: 0.25 }),
   );
   ring.rotation.x = Math.PI / 2;
   ring.position.y = 0.08;
@@ -74,87 +89,116 @@ export function buildOrbitalFoundry(shadows: boolean, extraLights: boolean): Are
   const barrier = new THREE.Mesh(
     new THREE.CylinderGeometry(radius + 0.15, radius + 0.15, 3.2, 48, 1, true),
     new THREE.MeshStandardMaterial({
-      color: 0x4de2ff,
-      emissive: 0x2490b8,
-      emissiveIntensity: 0.7,
-      transparent: true,
-      opacity: 0.16,
-      side: THREE.DoubleSide,
-      depthWrite: false,
+      color: accent, emissive: accent, emissiveIntensity: 0.55, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false,
     }),
   );
   barrier.position.y = 1.6;
   barrier.userData.noAO = true;
   group.add(barrier);
 
-  const core = new THREE.Mesh(
-    new THREE.CylinderGeometry(3.4, 3.8, 0.7, 24),
-    new THREE.MeshStandardMaterial({ color: 0x3a4652, metalness: 0.6, roughness: 0.35 }),
-  );
+  if (extraLights) {
+    const lampMat = new THREE.MeshStandardMaterial({ color: 0xffd7a0, emissive: accent, emissiveIntensity: 1.3 });
+    for (let i = 0; i < 6; i += 1) {
+      const a = (i / 6) * Math.PI * 2;
+      const x = Math.cos(a) * (radius - 2.2);
+      const z = Math.sin(a) * (radius - 2.2);
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.14, 0.35), lampMat);
+      lamp.position.set(x, 3.6, z);
+      group.add(lamp);
+      const light = new THREE.PointLight(accent, 12, 14, 2);
+      light.position.set(x, 3.5, z);
+      group.add(light);
+    }
+  }
+  return { group, covers, floorMat };
+}
+
+const SPAWNS = [
+  new THREE.Vector3(0, 0, -16),
+  new THREE.Vector3(14, 0, -8),
+  new THREE.Vector3(-14, 0, -8),
+  new THREE.Vector3(16, 0, 8),
+  new THREE.Vector3(-16, 0, 8),
+  new THREE.Vector3(0, 0, 16),
+];
+
+export function buildMap(id: MapId, shadows: boolean, extraLights: boolean): ArenaWorld {
+  if (id === 'canyon') return buildCanyon(shadows, extraLights);
+  if (id === 'ice') return buildIce(shadows, extraLights);
+  return buildFoundry(shadows, extraLights);
+}
+
+function buildFoundry(shadows: boolean, extraLights: boolean): ArenaWorld {
+  const radius = 26;
+  const { group, covers, floorMat } = baseArena(shadows, extraLights, 0xd5dee6, 'rgba(140, 210, 230, 0.38)', 0x4de2ff, radius);
+  const pillar = new THREE.MeshStandardMaterial({ color: 0x4a5560, metalness: 0.55, roughness: 0.4 });
+  const crate = new THREE.MeshStandardMaterial({ color: 0x6a5340, metalness: 0.25, roughness: 0.7 });
+  const core = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 3.8, 0.7, 24), pillar);
   core.position.y = 0.35;
   core.castShadow = shadows;
-  core.receiveShadow = shadows;
   group.add(core);
-  const coreGlow = new THREE.Mesh(
+  const glow = new THREE.Mesh(
     new THREE.CylinderGeometry(1.3, 1.3, 0.2, 20),
     new THREE.MeshStandardMaterial({ color: 0xffb347, emissive: 0xff8a2a, emissiveIntensity: 1.8 }),
   );
-  coreGlow.position.y = 0.78;
-  group.add(coreGlow);
-
-  const pillarMat = new THREE.MeshStandardMaterial({ color: 0x4a5560, metalness: 0.55, roughness: 0.4 });
-  const crateMat = new THREE.MeshStandardMaterial({ color: 0x6a5340, metalness: 0.25, roughness: 0.7 });
-  const addCover = (x: number, z: number, hw: number, hd: number, height: number, crate: boolean) => {
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(hw * 2, height, hd * 2), crate ? crateMat : pillarMat);
-    mesh.position.set(x, height / 2, z);
-    mesh.castShadow = shadows;
-    mesh.receiveShadow = shadows;
-    group.add(mesh);
-    covers.push({ x, z, hw, hd, height });
-  };
-
-  const pillars: Array<[number, number]> = [
-    [8, 6], [-8, 6], [8, -6], [-8, -6], [12, 0], [-12, 0], [0, 12], [0, -12],
-  ];
-  for (const [x, z] of pillars) addCover(x, z, 0.85, 0.85, 3.4, false);
-  addCover(4.5, -10, 1.4, 0.9, 1.3, true);
-  addCover(-5.2, 9.5, 1.2, 1.1, 1.2, true);
-  addCover(10.5, 9, 1.5, 0.8, 1.15, true);
-  addCover(-11, -8.5, 1.3, 1.0, 1.25, true);
-
-  const lampMat = new THREE.MeshStandardMaterial({ color: 0xffd7a0, emissive: 0xffb15a, emissiveIntensity: 1.6 });
-  for (let i = 0; i < 8; i += 1) {
-    const a = (i / 8) * Math.PI * 2 + 0.2;
-    const x = Math.cos(a) * (radius - 2.2);
-    const z = Math.sin(a) * (radius - 2.2);
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 4.2, 6), pillarMat);
-    pole.position.set(x, 2.1, z);
-    pole.castShadow = shadows;
-    const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.16, 0.4), lampMat);
-    lamp.position.set(x, 4.25, z);
-    group.add(pole, lamp);
-    if (extraLights && i % 2 === 0) {
-      const light = new THREE.PointLight(0xffc48a, 18, 16, 2);
-      light.position.set(x, 4.1, z);
-      group.add(light);
-      lights.push(light);
-    }
+  glow.position.y = 0.78;
+  group.add(glow);
+  for (const [x, z] of [[8, 6], [-8, 6], [8, -6], [-8, -6], [12, 0], [-12, 0], [0, 12], [0, -12]] as Array<[number, number]>) {
+    addCover(group, covers, pillar, x, z, 0.85, 0.85, 3.4, shadows);
   }
+  addCover(group, covers, crate, 4.5, -10, 1.4, 0.9, 1.3, shadows);
+  addCover(group, covers, crate, -5.2, 9.5, 1.2, 1.1, 1.2, shadows);
+  addCover(group, covers, crate, 10.5, 9, 1.5, 0.8, 1.15, shadows);
+  const crane = new THREE.Mesh(new THREE.BoxGeometry(8, 0.28, 0.4), pillar);
+  crane.position.set(-2, 4.4, -14);
+  crane.castShadow = shadows;
+  group.add(crane);
+  return { group, covers, radius, spawnPoints: SPAWNS, floorMat, accent: 0x4de2ff };
+}
 
-  const hemi = new THREE.HemisphereLight(0xcfe4ff, 0x3a3228, 0.92);
-  group.add(hemi);
-  lights.push(hemi);
+function buildCanyon(shadows: boolean, extraLights: boolean): ArenaWorld {
+  const radius = 27;
+  const { group, covers, floorMat } = baseArena(shadows, extraLights, 0xffe0b8, 'rgba(90, 40, 20, 0.2)', 0xff8a45, radius, '#c47848');
+  floorMat.metalness = 0.06;
+  floorMat.roughness = 0.82;
+  const rock = new THREE.MeshStandardMaterial({ color: 0x8a4a32, metalness: 0.08, roughness: 0.9 });
+  const ridge = new THREE.MeshStandardMaterial({ color: 0xa85a38, metalness: 0.05, roughness: 0.92 });
+  for (const [x, z, h] of [[9, 5, 4.2], [-10, 4, 3.6], [7, -9, 3.8], [-8, -8, 4.6], [13, -2, 3.2], [-13, 2, 3.4]] as Array<[number, number, number]>) {
+    addCover(group, covers, rock, x, z, 1.15, 1.05, h, shadows, new THREE.CylinderGeometry(1.05, 1.35, h, 7));
+  }
+  addCover(group, covers, ridge, 0, 11, 3.2, 0.7, 1.4, shadows);
+  addCover(group, covers, ridge, 2, -12, 2.8, 0.8, 1.5, shadows);
+  for (let i = 0; i < 5; i += 1) {
+    const mesa = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 4.4, 5 + i, 7), rock);
+    const a = (i / 5) * Math.PI * 2 + 0.4;
+    mesa.position.set(Math.cos(a) * 36, 2.2, Math.sin(a) * 36);
+    mesa.castShadow = shadows;
+    group.add(mesa);
+  }
+  return { group, covers, radius, spawnPoints: SPAWNS, floorMat, accent: 0xff8a45 };
+}
 
-  const spawnPoints = [
-    new THREE.Vector3(0, 0, -16),
-    new THREE.Vector3(14, 0, -8),
-    new THREE.Vector3(-14, 0, -8),
-    new THREE.Vector3(16, 0, 8),
-    new THREE.Vector3(-16, 0, 8),
-    new THREE.Vector3(0, 0, 16),
-  ];
-
-  return { group, covers, radius, spawnPoints, lights };
+function buildIce(shadows: boolean, extraLights: boolean): ArenaWorld {
+  const radius = 26;
+  const { group, covers, floorMat } = baseArena(shadows, extraLights, 0xd7eef8, 'rgba(180, 230, 255, 0.4)', 0x8ad8ff, radius);
+  floorMat.metalness = 0.62;
+  floorMat.roughness = 0.22;
+  const ice = new THREE.MeshStandardMaterial({ color: 0xb9e4f5, metalness: 0.35, roughness: 0.18, transparent: true, opacity: 0.88 });
+  const domeMat = new THREE.MeshStandardMaterial({ color: 0x9fd4ea, metalness: 0.2, roughness: 0.3 });
+  for (const [x, z] of [[8, 7], [-9, 6], [10, -6], [-8, -8], [0, 13], [0, -13]] as Array<[number, number]>) {
+    addCover(group, covers, ice, x, z, 0.7, 0.7, 4.2, shadows, new THREE.ConeGeometry(0.85, 4.2, 6));
+  }
+  addCover(group, covers, domeMat, 12, 2, 1.6, 1.6, 1.8, shadows, new THREE.SphereGeometry(1.6, 12, 8));
+  addCover(group, covers, domeMat, -12, -1, 1.5, 1.5, 1.7, shadows, new THREE.SphereGeometry(1.5, 12, 8));
+  const aurora = new THREE.Mesh(
+    new THREE.TorusGeometry(18, 0.35, 8, 48, Math.PI),
+    new THREE.MeshBasicMaterial({ color: 0x7dffd2, transparent: true, opacity: 0.35 }),
+  );
+  aurora.position.set(0, 10, -8);
+  aurora.rotation.x = 0.4;
+  aurora.userData.noAO = true;
+  group.add(aurora);
+  return { group, covers, radius, spawnPoints: SPAWNS, floorMat, accent: 0x8ad8ff };
 }
 
 export function resolveCircleAabb(x: number, z: number, radius: number, box: CoverBox): { x: number; z: number } {
