@@ -1,9 +1,11 @@
 import type { InputController } from '../core/input';
 import type { QualityLevel } from '../core/quality';
+import { ACHIEVEMENTS, type AchievementId } from '../game/achievements';
 import { ATTACHMENTS, SLOT_NAMES, UPGRADES, upgradeCost, type AttachId, type UpgradeId } from '../game/loadout';
 import { MAPS, type MapId } from '../game/maps';
 import { MECHAS, type MechaId } from '../game/mechas';
-import type { SaveData, TimeMode, WeatherMode } from '../game/save';
+import { FINISHES, LIVERIES, type LiveryId, type PaintConfig, type PaintFinish } from '../game/paint';
+import { paintFor, type SaveData, type TimeMode, type WeatherMode } from '../game/save';
 
 export interface HudModel {
   hp: number;
@@ -34,6 +36,7 @@ export interface OverlayHandlers {
   onHangar: () => void;
   onSettings: () => void;
   onBoard: () => void;
+  onAchieve: () => void;
   onHelp: () => void;
   onResume: () => void;
   onQuit: () => void;
@@ -48,6 +51,8 @@ export interface OverlayHandlers {
   onWeather: (mode: WeatherMode) => void;
   onUpgrade: (id: UpgradeId) => void;
   onAttach: (id: AttachId) => void;
+  onPaint: (paint: PaintConfig, persist: boolean, refresh: boolean) => void;
+  onClaim: (id: AchievementId) => void;
   onUi: () => void;
   input: InputController;
 }
@@ -55,6 +60,8 @@ export interface OverlayHandlers {
 export class OverlayUI {
   private readonly root: HTMLElement;
   private feedTimer = 0;
+  private hangarTab: 'loadout' | 'paint' = 'loadout';
+  private toastTimer = 0;
 
   constructor(root: HTMLElement, private readonly h: OverlayHandlers) {
     this.root = root;
@@ -83,10 +90,21 @@ export class OverlayUI {
     this.hidePanels();
   }
 
-  showHangar(save: SaveData, selected: MechaId): void {
+  showHangar(save: SaveData, selected: MechaId, preview?: PaintConfig | null): void {
     this.hidePanels();
     const panel = this.qs('#panel-hangar');
     panel.hidden = false;
+    panel.querySelectorAll<HTMLButtonElement>('[data-hangar-tab]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.hangarTab === this.hangarTab);
+    });
+    const list = panel.querySelector('.hangar-list') as HTMLElement;
+    const paintBox = panel.querySelector('.paint-box') as HTMLElement;
+    list.hidden = this.hangarTab !== 'loadout';
+    paintBox.hidden = this.hangarTab !== 'paint';
+    if (this.hangarTab === 'paint') {
+      this.renderPaint(save, selected, paintBox, preview);
+      return;
+    }
     const mechas = MECHAS.map((m) => {
       const unlocked = save.unlockedMechas.includes(m.id);
       const active = m.id === selected;
@@ -156,6 +174,92 @@ export class OverlayUI {
     this.qs('#panel-help').hidden = false;
   }
 
+  showAchievements(save: SaveData): void {
+    this.hidePanels();
+    const panel = this.qs('#panel-achieve');
+    panel.hidden = false;
+    const unlocked = ACHIEVEMENTS.filter((a) => save.achievements[a.id]?.unlocked).length;
+    panel.querySelector('.achieve-count')!.textContent = `已解锁 ${unlocked} / ${ACHIEVEMENTS.length}`;
+    panel.querySelector('.achieve-list')!.innerHTML = ACHIEVEMENTS.map((a) => {
+      const state = save.achievements[a.id] ?? { progress: 0, unlocked: false, claimed: false };
+      const pct = Math.min(100, Math.round((state.progress / a.goal) * 100));
+      const action = state.claimed ? '已领取' : state.unlocked ? `领取 ${a.reward}` : '未完成';
+      return `<div class="achieve-card ${state.unlocked ? 'done' : ''}">
+        <strong>${a.name}</strong>
+        <span>${a.blurb}</span>
+        <div class="meter"><i style="width:${pct}%"></i></div>
+        <small>${Math.min(state.progress, a.goal)} / ${a.goal}</small>
+        <button data-claim="${a.id}" ${state.unlocked && !state.claimed ? '' : 'disabled'}>${action}</button>
+      </div>`;
+    }).join('');
+    panel.querySelectorAll<HTMLButtonElement>('[data-claim]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.h.onUi();
+        this.h.onClaim(btn.dataset.claim as AchievementId);
+      });
+    });
+  }
+
+  toast(title: string, detail: string): void {
+    const el = this.qs('#achieve-toast');
+    el.hidden = false;
+    el.innerHTML = `<b>成就解锁 · ${title}</b><span>${detail}</span>`;
+    el.classList.remove('show');
+    void el.offsetWidth;
+    el.classList.add('show');
+    this.toastTimer = 2.6;
+  }
+
+  private renderPaint(save: SaveData, selected: MechaId, box: HTMLElement, preview?: PaintConfig | null): void {
+    const paint = preview ?? paintFor(save, selected);
+    const mecha = MECHAS.find((m) => m.id === selected);
+    box.innerHTML = `
+      <p class="paint-target">当前机甲 · ${mecha?.name ?? ''}</p>
+      <div class="livery-grid">${LIVERIES.map((l) => `<button data-livery="${l.id}" class="${paint.livery === l.id ? 'active' : ''}">${l.name}</button>`).join('')}</div>
+      <label>主装甲色 <input id="paint-primary" type="color" value="${paint.primary}" /></label>
+      <label>副涂装色 <input id="paint-secondary" type="color" value="${paint.secondary}" /></label>
+      <label>能量发光色 <input id="paint-glow" type="color" value="${paint.glow}" /></label>
+      <div class="finish-row">${FINISHES.map((f) => `<button data-finish="${f.id}" class="${paint.finish === f.id ? 'active' : ''}">${f.name}</button>`).join('')}</div>
+      <button data-act="save-paint">保存涂装</button>`;
+    const read = (): PaintConfig => ({
+      livery: 'custom',
+      primary: (box.querySelector('#paint-primary') as HTMLInputElement).value,
+      secondary: (box.querySelector('#paint-secondary') as HTMLInputElement).value,
+      glow: (box.querySelector('#paint-glow') as HTMLInputElement).value,
+      finish: paint.finish,
+      saved: false,
+    });
+    box.querySelectorAll<HTMLButtonElement>('[data-livery]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.h.onUi();
+        const id = btn.dataset.livery as LiveryId;
+        const preset = id === 'factory' || id === 'custom'
+          ? { ...paint, livery: id }
+          : { livery: id, primary: LIVERIES.find((l) => l.id === id)!.primary, secondary: LIVERIES.find((l) => l.id === id)!.secondary, glow: LIVERIES.find((l) => l.id === id)!.glow, finish: LIVERIES.find((l) => l.id === id)!.finish, saved: false };
+        this.h.onPaint(preset, false, true);
+      });
+    });
+    box.querySelectorAll<HTMLButtonElement>('[data-finish]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.h.onUi();
+        const next = read();
+        next.finish = btn.dataset.finish as PaintFinish;
+        this.h.onPaint(next, false, true);
+      });
+    });
+    for (const id of ['#paint-primary', '#paint-secondary', '#paint-glow']) {
+      box.querySelector(id)!.addEventListener('input', () => this.h.onPaint(read(), false, false));
+    }
+    box.querySelector('[data-act="save-paint"]')!.addEventListener('click', () => {
+      this.h.onUi();
+      const next = read();
+      const liveryBtn = box.querySelector<HTMLButtonElement>('[data-livery].active');
+      next.livery = (liveryBtn?.dataset.livery as LiveryId | undefined) ?? 'custom';
+      next.finish = paint.finish;
+      this.h.onPaint(next, true, true);
+    });
+  }
+
   showResults(data: { victory: boolean; wave: number; kills: number; maxCombo: number; score: number; credits: number; rank: number | null }): void {
     this.setMode('results');
     this.qs('#results-title').textContent = data.victory ? '战场肃清' : '机甲失联';
@@ -207,6 +311,12 @@ export class OverlayUI {
     const step = () => {
       this.feedTimer -= 0.1;
       if (this.feedTimer <= 0) this.qs('#kill-feed').classList.remove('show');
+      this.toastTimer -= 0.1;
+      if (this.toastTimer <= 0) {
+        const toast = this.qs('#achieve-toast');
+        toast.classList.remove('show');
+        toast.hidden = true;
+      }
       window.setTimeout(step, 100);
     };
     step();
@@ -238,7 +348,13 @@ export class OverlayUI {
       if (act === 'hangar') this.h.onHangar();
       if (act === 'settings') this.h.onSettings();
       if (act === 'board') this.h.onBoard();
+      if (act === 'achieve') this.h.onAchieve();
       if (act === 'help') this.h.onHelp();
+      const tab = btn.dataset.hangarTab;
+      if (tab === 'loadout' || tab === 'paint') {
+        this.hangarTab = tab;
+        this.h.onHangar();
+      }
       if (act === 'resume') this.h.onResume();
       if (act === 'quit') this.h.onQuit();
       if (act === 'retry') this.h.onRetry();
@@ -319,11 +435,17 @@ const TEMPLATE = `
     <button data-act="hangar">机库改装</button>
     <button data-act="settings">画质与环境</button>
     <button data-act="board">本地排行榜</button>
+    <button data-act="achieve">成就</button>
     <button data-act="help">操作说明</button>
   </div>
   <div id="panel-hangar" class="panel wide" hidden>
     <h2>机库改装</h2>
+    <div class="hangar-tabs">
+      <button data-hangar-tab="loadout" class="active">改装</button>
+      <button data-hangar-tab="paint">涂装定制</button>
+    </div>
     <div class="hangar-list"></div>
+    <div class="paint-box" hidden></div>
     <button data-act="close">关闭</button>
   </div>
   <div id="panel-settings" class="panel" hidden>
@@ -345,6 +467,12 @@ const TEMPLATE = `
   <div id="panel-board" class="panel" hidden>
     <h2>本地排行榜</h2>
     <ol></ol>
+    <button data-act="close">关闭</button>
+  </div>
+  <div id="panel-achieve" class="panel wide" hidden>
+    <h2>成就</h2>
+    <p class="achieve-count">已解锁 0 / 16</p>
+    <div class="achieve-list"></div>
     <button data-act="close">关闭</button>
   </div>
   <div id="panel-help" class="panel" hidden>
@@ -403,4 +531,5 @@ const TEMPLATE = `
     <button data-act="quit">返回主菜单</button>
   </div>
 </div>
+<div id="achieve-toast" class="achieve-toast" hidden></div>
 `;

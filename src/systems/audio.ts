@@ -113,6 +113,12 @@ export class AudioSystem {
       case 'missile':
         this.sweep(now, 300, 640, 0.14, 0.12);
         break;
+      case 'unlock':
+        this.blip(now, 523, 0.09, 'triangle', 0.12);
+        this.blip(now + 0.08, 659, 0.1, 'triangle', 0.12);
+        this.blip(now + 0.16, 784, 0.16, 'triangle', 0.14);
+        this.blip(now + 0.28, 1046, 0.22, 'sine', 0.1);
+        break;
     }
   }
 
@@ -180,4 +186,4 @@ export class AudioSystem {
   }
 }
 
-export type SfxKind = 'shot' | 'hit' | 'break' | 'explode' | 'dash' | 'skill' | 'ult' | 'combo' | 'siren' | 'ui' | 'hurt' | 'thunder' | 'rail' | 'scatter' | 'chain' | 'missile';
+export type SfxKind = 'shot' | 'hit' | 'break' | 'explode' | 'dash' | 'skill' | 'ult' | 'combo' | 'siren' | 'ui' | 'hurt' | 'thunder' | 'rail' | 'scatter' | 'chain' | 'missile' | 'unlock';

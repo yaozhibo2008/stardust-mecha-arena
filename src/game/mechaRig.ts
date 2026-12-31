@@ -15,8 +15,8 @@ function mat(color: number, metal: number, rough: number, emissive = 0x000000, e
   return new THREE.MeshStandardMaterial({ color, metalness: metal, roughness: rough, emissive, emissiveIntensity: emit });
 }
 
-export function buildMechaRig(def: MechaDef, shadows: boolean): MechaRig {
-  return buildRig(def.silhouette, def.palette, def.scale, shadows);
+export function buildMechaRig(def: MechaDef, shadows: boolean, palette: MechaPalette = def.palette, metal = 0.72, rough = 0.32): MechaRig {
+  return buildRig(def.silhouette, palette, def.scale, shadows, metal, rough);
 }
 
 export function buildEnemyRig(kind: RigKind, shadows: boolean): MechaRig {
@@ -30,18 +30,18 @@ export function buildEnemyRig(kind: RigKind, shadows: boolean): MechaRig {
     carrier: { armor: 0x2a1830, trim: 0xff6ad5, glow: 0xc040ff, visor: 0xffb0f0, dark: 0x100814 },
   };
   const scale = kind === 'dawn' ? 2.2 : kind === 'carrier' ? 2.6 : kind === 'bomber' ? 0.7 : kind === 'shooter' || kind === 'support' ? 1.08 : 0.92;
-  return buildRig(kind, palettes[kind] ?? palettes.rusher!, scale, shadows);
+  return buildRig(kind, palettes[kind] ?? palettes.rusher!, scale, shadows, 0.72, 0.32);
 }
 
-function buildRig(kind: RigKind, palette: MechaPalette, scale: number, shadows: boolean): MechaRig {
+function buildRig(kind: RigKind, palette: MechaPalette, scale: number, shadows: boolean, metal: number, rough: number): MechaRig {
   if (kind === 'carrier') return buildCarrier(palette, scale, shadows);
   if (kind === 'bomber') return buildDrone(palette, scale, shadows);
 
   const group = new THREE.Group();
   group.scale.setScalar(scale);
-  const armor = mat(palette.armor, 0.72, 0.32);
-  const trim = mat(palette.trim, 0.55, 0.28);
-  const dark = mat(palette.dark, 0.8, 0.4);
+  const armor = mat(palette.armor, metal, rough);
+  const trim = mat(palette.trim, Math.min(0.9, metal * 0.8), Math.min(0.7, rough + 0.04));
+  const dark = mat(palette.dark, Math.min(0.92, metal + 0.08), Math.min(0.7, rough + 0.08));
   const glow = mat(palette.glow, 0.2, 0.25, palette.glow, 2.1);
   const visor = mat(palette.visor, 0.15, 0.12, palette.visor, 2.8);
   const flashMats = [armor, trim, glow];

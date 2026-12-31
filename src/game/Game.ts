@@ -16,7 +16,9 @@ import { ATTACHMENTS, upgradeCost, type AttachId, type SlotId, type UpgradeId } 
 import { getMap, type MapId } from './maps';
 import { buildEnemyRig, buildMechaRig, flashRig, recoverFlash, type MechaRig, type RigKind } from './mechaRig';
 import { getMecha, type MechaDef, type MechaId } from './mechas';
-import { loadSave, pushLeaderboard, writeSave, type SaveData, type TimeMode, type WeatherMode } from './save';
+import { ACHIEVEMENTS, type AchievementId } from './achievements';
+import { applyLivery, resolvePaint, type PaintConfig } from './paint';
+import { loadSave, paintFor, pushLeaderboard, writeSave, type SaveData, type TimeMode, type WeatherMode } from './save';
 
 type Mode = 'menu' | 'play' | 'pause' | 'results';
 type EnemyKind = 'rusher' | 'shooter' | 'bomber' | 'sniper' | 'support' | 'dawn' | 'carrier';
@@ -134,6 +136,10 @@ export class Game {
   private elapsed = 0;
   private hitstop = 0;
   private menuMecha: MechaId = 'vanguard-01';
+  private previewPaint: PaintConfig | null = null;
+  private waveHurt = false;
+  private runWeather: 'clear' | 'rain' | 'storm' | 'dust' | 'snow' | 'ember' = 'clear';
+  private runTime: 'day' | 'dusk' | 'night' = 'dusk';
   private last = performance.now();
   private running = true;
 
@@ -151,9 +157,10 @@ export class Game {
     this.weather.onThunder = () => this.audio.play('thunder');
     this.ui = new OverlayUI(uiRoot, {
       onStart: () => this.startRun(),
-      onHangar: () => this.ui.showHangar(this.save, this.menuMecha),
+      onHangar: () => this.ui.showHangar(this.save, this.menuMecha, this.previewPaint),
       onSettings: () => this.ui.showSettings(this.save),
       onBoard: () => this.ui.showBoard(this.save),
+      onAchieve: () => this.ui.showAchievements(this.save),
       onHelp: () => this.ui.showHelp(),
       onResume: () => this.setMode('play'),
       onQuit: () => this.toMenu(),
@@ -177,6 +184,8 @@ export class Game {
       onWeather: (mode) => this.setWeather(mode),
       onUpgrade: (id) => this.buyUpgrade(id),
       onAttach: (id) => this.toggleAttach(id),
+      onPaint: (paint, persist, refresh) => this.setPaint(paint, persist, refresh),
+      onClaim: (id) => this.claimAchievement(id),
       onUi: () => {
         this.audio.unlock();
         this.audio.play('ui');
@@ -194,6 +203,7 @@ export class Game {
     window.addEventListener('resize', () => this.resize());
     window.addEventListener('pointerdown', () => this.audio.unlock());
     window.addEventListener('keydown', () => this.audio.unlock());
+    this.syncProgressAchievements();
     this.ui.showMenu(this.save);
     this.exposeDebug();
     this.loop();
@@ -282,7 +292,8 @@ export class Game {
 
   private rebuildShowcase(): void {
     if (this.showcase) this.scene.remove(this.showcase.group);
-    this.showcase = buildMechaRig(getMecha(this.menuMecha), QUALITY[this.save.settings.quality].shadows);
+    const look = resolvePaint(getMecha(this.menuMecha), this.previewPaint ?? paintFor(this.save, this.menuMecha));
+    this.showcase = buildMechaRig(getMecha(this.menuMecha), QUALITY[this.save.settings.quality].shadows, look.palette, look.metal, look.rough);
     this.showcase.group.position.set(0, 0.7, 0);
     this.scene.add(this.showcase.group);
   }
@@ -320,7 +331,8 @@ export class Game {
     this.audio.unlock();
     this.clearCombat();
     const st = this.stats();
-    const rig = buildMechaRig(st.def, QUALITY[this.save.settings.quality].shadows);
+    const look = resolvePaint(st.def, paintFor(this.save, st.def.id));
+    const rig = buildMechaRig(st.def, QUALITY[this.save.settings.quality].shadows, look.palette, look.metal, look.rough);
     this.scene.add(rig.group);
     this.player = {
       id: 0, kind: 'player', x: 0, z: 8, vx: 0, vz: 0,
@@ -345,6 +357,10 @@ export class Game {
     this.barrier = 0;
     this.funnelTime = 0;
     this.audio.setBossMode(false);
+    this.waveHurt = false;
+    const resolved = this.weather.resolve(this.save.settings.timeMode, this.save.settings.weather, this.save.selectedMap, 0);
+    this.runWeather = resolved.weather;
+    this.runTime = resolved.time;
     this.spawnWave();
     this.setMode('play');
     this.ui.announce(`第 ${this.wave} 波 · ${getMap(this.save.selectedMap).name}`);
@@ -509,8 +525,10 @@ export class Game {
     recoverFlash(player.rig, raw);
 
     if (this.enemies.every((e) => !e.alive)) {
+      this.onWaveCleared();
       this.wave += 1;
       this.score += Math.round((250 + this.wave * 40) * st.scoreMul);
+      this.waveHurt = false;
       this.spawnWave();
     }
 
@@ -957,6 +975,11 @@ export class Game {
     this.kills += 1;
     this.combo += 1;
     this.maxCombo = Math.max(this.maxCombo, this.combo);
+    this.bumpAchievement('first-blood', 1);
+    this.bumpAchievement('combo-nova', this.combo);
+    this.bumpAchievement('combo-lord', this.combo);
+    if (e.kind === 'dawn') this.bumpAchievement('dawn-ender', 1);
+    if (e.kind === 'carrier') this.bumpAchievement('carrier-hunter', 1);
     this.comboTimer = this.stats().comboWindow;
     this.recentKills.push(this.elapsed);
     this.recentKills = this.recentKills.filter((t) => this.elapsed - t < 3);
@@ -993,6 +1016,7 @@ export class Game {
       left -= absorb;
     }
     p.hp -= left;
+    this.waveHurt = true;
     p.iFrames = 0.35;
     flashRig(p.rig, 2.6);
     this.audio.play('hurt');
@@ -1029,9 +1053,10 @@ export class Game {
     if (!this.save.unlockedMechas.includes(id)) return;
     this.save.selectedMecha = id;
     this.menuMecha = id;
+    this.previewPaint = null;
     writeSave(this.save);
     this.rebuildShowcase();
-    this.ui.showHangar(this.save, id);
+    this.ui.showHangar(this.save, id, this.previewPaint);
   }
 
   private unlockMecha(id: MechaId): void {
@@ -1040,6 +1065,7 @@ export class Game {
     this.save.credits -= def.unlockCost;
     this.save.unlockedMechas.push(id);
     writeSave(this.save);
+    this.syncProgressAchievements();
     this.selectMecha(id);
   }
 
@@ -1072,7 +1098,8 @@ export class Game {
     this.save.credits -= cost;
     this.save.upgrades[id] = lv + 1;
     writeSave(this.save);
-    this.ui.showHangar(this.save, this.menuMecha);
+    this.syncProgressAchievements();
+    this.ui.showHangar(this.save, this.menuMecha, this.previewPaint);
   }
 
   private toggleAttach(id: AttachId): void {
@@ -1086,7 +1113,8 @@ export class Game {
     const slot: SlotId = def.slot;
     this.save.equipped[slot] = this.save.equipped[slot] === id ? null : id;
     writeSave(this.save);
-    this.ui.showHangar(this.save, this.menuMecha);
+    this.syncProgressAchievements();
+    this.ui.showHangar(this.save, this.menuMecha, this.previewPaint);
   }
 
   private jumpWave(n: number): void {
@@ -1139,6 +1167,71 @@ export class Game {
 
   private wound(amount: number): void {
     if (this.player) this.hurtPlayer(amount);
+  }
+
+  private setPaint(paint: PaintConfig, persist: boolean, refresh: boolean): void {
+    const def = getMecha(this.menuMecha);
+    const next: PaintConfig = paint.livery === 'factory' ? applyLivery(def, 'factory') : { ...paint };
+    this.previewPaint = next;
+    this.rebuildShowcase();
+    if (persist) {
+      next.saved = true;
+      this.save.paints[this.menuMecha] = { ...next };
+      this.previewPaint = null;
+      writeSave(this.save);
+      if (next.livery !== 'factory') this.bumpAchievement('paint-master', 1);
+      const savedCount = Object.values(this.save.paints).filter((item) => item.saved).length;
+      this.bumpAchievement('paint-tour', savedCount);
+      this.rebuildShowcase();
+      this.ui.announce('涂装已保存');
+    }
+    if (refresh) this.ui.showHangar(this.save, this.menuMecha, this.previewPaint);
+  }
+
+  private onWaveCleared(): void {
+    if (!this.waveHurt) this.bumpAchievement('untouched', 1);
+    if (this.wave >= 3 && this.runWeather === 'storm') this.bumpAchievement('storm-runner', 1);
+    if (this.wave >= 3 && this.runTime === 'night') this.bumpAchievement('night-ace', 1);
+    if (this.wave + 1 >= 10) this.bumpAchievement('wave-ten', this.wave + 1);
+  }
+
+  private syncProgressAchievements(): void {
+    const maxUpgrade = Math.max(...Object.values(this.save.upgrades));
+    this.bumpAchievement('arms-max', maxUpgrade);
+    const slots = [this.save.equipped.muzzle, this.save.equipped.core, this.save.equipped.aux].filter(Boolean).length;
+    this.bumpAchievement('attach-expert', slots);
+    this.bumpAchievement('collector', this.save.unlockedMechas.length);
+    this.bumpAchievement('full-roster', this.save.unlockedMechas.length);
+  }
+
+  private bumpAchievement(id: AchievementId, progress: number): void {
+    const def = ACHIEVEMENTS.find((a) => a.id === id);
+    const state = this.save.achievements[id];
+    if (!def || !state || state.unlocked) return;
+    state.progress = Math.max(state.progress, progress);
+    if (state.progress >= def.goal) {
+      state.unlocked = true;
+      writeSave(this.save);
+      this.ui.toast(def.name, def.blurb);
+      this.audio.play('unlock');
+    } else {
+      writeSave(this.save);
+    }
+  }
+
+  private claimAchievement(id: AchievementId): void {
+    const def = ACHIEVEMENTS.find((a) => a.id === id);
+    const state = this.save.achievements[id];
+    if (!def || !state || !state.unlocked || state.claimed) return;
+    state.claimed = true;
+    this.save.credits += def.reward;
+    writeSave(this.save);
+    this.qsCredits();
+    this.ui.showAchievements(this.save);
+  }
+
+  private qsCredits(): void {
+    this.ui.showMenu(this.save);
   }
 
   private exposeDebug(): void {
